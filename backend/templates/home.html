@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<!-- HERO SECTION -->
+<div class="p-5 mb-5 bg-dark rounded-4 text-center text-light" style="background: linear-gradient(135deg, #001f3f, #004080);">
+  <h1 class="display-4 fw-bold">Welcome to the AI Safety Detection Platform</h1>
+  <p class="lead mb-4">Create datasets, train YOLO models, and run real-time detection — all in one place.</p>
+</div>
+
+<!-- CARDS -->
+<div class="row justify-content-center gx-4">
+  <div class="col-md-5 mb-4 d-flex">
+    <div class="card shadow h-100 w-100 text-center p-4">
+      <h5 class="card-title mb-3">📦 Create Dataset & Train</h5>
+      <p class="card-text mb-4">Upload videos, extract frames, label data, and train YOLO models.</p>
+      <a href="/projects" class="btn btn-primary px-5">Start Building</a>
+    </div>
+  </div>
+
+  <div class="col-md-5 mb-4 d-flex">
+    <div class="card shadow h-100 w-100 text-center p-4">
+      <h5 class="card-title mb-3">📸 Live Detection</h5>
+      <p class="card-text mb-4">Run real-time detection with selectable trained models.</p>
+      <a href="/detect" class="btn btn-success px-5">Go Live</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

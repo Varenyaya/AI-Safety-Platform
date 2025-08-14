@@ -1,0 +1,12 @@
+{
+  "frame": "frame_00277.jpg",
+  "boxes": [
+    {
+      "x": 103,
+      "y": 251,
+      "width": 250,
+      "height": 344,
+      "label": "Sensor"
+    }
+  ]
+}

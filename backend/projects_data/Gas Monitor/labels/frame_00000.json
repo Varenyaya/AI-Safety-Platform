@@ -1,0 +1,12 @@
+{
+  "frame": "frame_00000.jpg",
+  "boxes": [
+    {
+      "x": 65,
+      "y": 141,
+      "width": 335,
+      "height": 591,
+      "label": "Sehsor"
+    }
+  ]
+}

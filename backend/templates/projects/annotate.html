@@ -1,0 +1,740 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex">
+  <!-- Sidebar -->
+  <div class="flex-shrink-0 p-3" style="width: 220px; height: 60vh; color: #cdd6f4; background-color: #00172D; border-radius: 15px;">
+    <h4 class="mb-4">Project: {{ project_name }}</h4>
+    <ul class="nav nav-pills flex-column">
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}" class="nav-link text-light">Dashboard</a>
+      </li>
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}/upload" class="nav-link text-light">📤 Upload</a>
+      </li>
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}/annotate" class="nav-link active text-light" aria-current="page">🖌️ Annotate</a>
+      </li>
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}/train" class="nav-link text-light">🚀 Train</a>
+      </li>
+    </ul>
+  </div>
+
+  <!-- Main Content -->
+  <div class="p-4 flex-grow-1" style="position: relative;">
+    <h2>Manual Annotation</h2>
+
+    <!-- Controls -->
+    <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
+      <div>
+        <label for="frame-select" class="form-label mb-0">Frame:</label>
+        <select id="frame-select" class="form-select" style="width: 260px;"></select>
+      </div>
+
+      <div>
+        <label for="label-input" class="form-label mb-0">Label (applies to boxes):</label>
+        <input type="text" id="label-input" class="form-control" style="width: 200px;" placeholder="e.g. person" value="person" />
+      </div>
+
+      <div>
+        <label for="format-select" class="form-label mb-0">Export:</label>
+        <select id="format-select" class="form-select" style="width: 140px;">
+          <option value="json" selected>JSON</option>
+          <option value="yolov8">YOLOv8</option>
+        </select>
+      </div>
+
+      <div class="d-flex align-items-end gap-2">
+        <button id="prev-btn" class="btn btn-light">◀ Prev</button>
+        <button id="next-btn" class="btn btn-light">Next ▶</button>
+      </div>
+
+      <div class="ms-auto d-flex gap-2 flex-wrap">
+        <button id="save-btn" class="btn btn-primary">Save</button>
+        <button id="clear-btn" class="btn btn-secondary">Clear</button>
+        <button id="delete-box-btn" class="btn btn-danger" title="Delete Selected Box">🗑️ Delete Box</button>
+      </div>
+
+      <div class="ms-auto">
+        <button id="batch-label-btn" class="btn btn-info">Apply Label to All</button>
+      </div>
+    </div>
+
+    <!-- Auto Annotate Controls -->
+    <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
+      <div>
+        <label for="auto-model-select" class="form-label mb-0">Auto Annotate Model:</label>
+        <select id="auto-model-select" class="form-select" style="width: 220px;"></select>
+      </div>
+      <button id="auto-annotate-btn" class="btn btn-success">Auto Annotate Frame</button>
+      <button id="bulk-annotate-btn" class="btn btn-warning">Bulk Auto Annotate All Frames</button>
+    </div>
+
+    <!-- Canvas area -->
+    <div id="canvas-wrapper" style="position: relative; display: inline-block; border: 1px solid #ccc; border-radius:8px; overflow: hidden; background: #000;">
+      <img id="frame-image" src="" alt="Frame" style="display:block; max-width: 100%; max-height: 70vh;"/>
+      <canvas id="annotation-canvas" style="position:absolute; top:0; left:0; cursor: crosshair;"></canvas>
+    </div>
+
+    <div class="mt-3">
+      <div id="status-log" style="min-height: 40px; color: #cdd6f4; background: rgba(0,0,0,0.45); padding:8px; border-radius:6px; font-size:0.9rem; white-space: pre-wrap;"></div>
+    </div>
+
+    <!-- Bulk Annotate Grid Modal -->
+    <div id="bulk-modal" style="display:none; position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.7); z-index:9999;">
+      <div style="background:#fff; margin:40px auto; padding:30px; border-radius:12px; max-width:90vw; max-height:90vh; overflow:auto;">
+        <h4>Bulk Annotated Frames</h4>
+        <div id="bulk-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:18px;"></div>
+        <button id="bulk-approve-btn" class="btn btn-success mt-3">Approve All</button>
+        <button id="bulk-close-btn" class="btn btn-secondary mt-3">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let frames = {{ frame_files|tojson }};
+(function() {
+  // DOM elements
+  const frameSelect = document.getElementById('frame-select');
+  const frameImage = document.getElementById('frame-image');
+  const canvas = document.getElementById('annotation-canvas');
+  const ctx = canvas.getContext('2d');
+
+  const labelInput = document.getElementById('label-input');
+  const formatSelect = document.getElementById('format-select');
+  const saveBtn = document.getElementById('save-btn');
+  const clearBtn = document.getElementById('clear-btn');
+  const prevBtn = document.getElementById('prev-btn');
+  const nextBtn = document.getElementById('next-btn');
+  const deleteBoxBtn = document.getElementById('delete-box-btn');
+  const batchLabelBtn = document.getElementById('batch-label-btn');
+
+  const statusLog = document.getElementById('status-log');
+
+  // Auto Annotate elements
+  const autoModelSelect = document.getElementById('auto-model-select');
+  const autoAnnotateBtn = document.getElementById('auto-annotate-btn');
+  const bulkAnnotateBtn = document.getElementById('bulk-annotate-btn');
+
+  // Bulk modal elements
+  const bulkModal = document.getElementById('bulk-modal');
+  const bulkGrid = document.getElementById('bulk-grid');
+  const bulkApproveBtn = document.getElementById('bulk-approve-btn');
+  const bulkCloseBtn = document.getElementById('bulk-close-btn');
+
+  // Data
+  let currentIndex = 0;
+  let boxes = [];
+  let drawing = false;
+  let startX = 0, startY = 0;
+  let liveRect = null;
+  let selectedBoxIndex = null;
+
+  // Helper logs
+  function log(msg) {
+    const time = new Date().toLocaleTimeString();
+    let lines = statusLog.textContent.split('\n').filter(Boolean);
+    lines.unshift(`[${time}] ${msg}`);
+    if (lines.length > 20) lines = lines.slice(0, 20);
+    statusLog.textContent = lines.join('\n');
+  }
+
+  function setControlsDisabled(disabled) {
+    frameSelect.disabled = disabled;
+    labelInput.disabled = disabled;
+    formatSelect.disabled = disabled;
+    saveBtn.disabled = disabled;
+    clearBtn.disabled = disabled;
+    prevBtn.disabled = disabled;
+    nextBtn.disabled = disabled;
+    deleteBoxBtn.disabled = disabled;
+    batchLabelBtn.disabled = disabled;
+    autoModelSelect.disabled = disabled;
+    autoAnnotateBtn.disabled = disabled;
+    bulkAnnotateBtn.disabled = disabled;
+  }
+
+  if (!frames || frames.length === 0) {
+    setControlsDisabled(true);
+    log("No frames available for annotation.");
+    frameImage.style.display = 'none';
+    canvas.style.display = 'none';
+    return;
+  }
+
+  // Populate selector
+  function populateSelector() {
+    frameSelect.innerHTML = '';
+    frames.forEach((f, idx) => {
+      const o = document.createElement('option');
+      o.value = f;
+      o.textContent = `${idx + 1} — ${f}`;
+      frameSelect.appendChild(o);
+    });
+  }
+
+  // Populate auto-model-select dropdown
+  // Fix: Check for best.pt in new location for user-trained model
+  async function populateAutoModelSelect() {
+    autoModelSelect.innerHTML = '';
+    // Always add YOLOv8 Pretrained
+    const pretrainedOpt = document.createElement('option');
+    pretrainedOpt.value = 'pretrained';
+    pretrainedOpt.textContent = 'YOLOv8 Pretrained';
+    autoModelSelect.appendChild(pretrainedOpt);
+    // Check if user-trained best.pt exists in autolabel_runs/exp/weights
+    try {
+      const resp = await fetch(`/projects_data/{{ project_name }}/models/autolabel_runs/exp/weights/best.pt`, { method: 'HEAD' });
+      if (resp.ok) {
+        const userOpt = document.createElement('option');
+        userOpt.value = 'user';
+        userOpt.textContent = '{{ project_name }} Model (best.pt)';
+        autoModelSelect.appendChild(userOpt);
+      }
+    } catch (err) {
+      // ignore if not found
+    }
+    autoModelSelect.value = 'pretrained';
+  }
+
+  // Resize canvas to image displayed size
+  function resizeCanvasToImage() {
+    const rect = frameImage.getBoundingClientRect();
+    canvas.width = rect.width;
+    canvas.height = rect.height;
+    canvas.style.width = rect.width + 'px';
+    canvas.style.height = rect.height + 'px';
+  }
+
+  // Normalize box coords
+  function normalizeBox(x, y, w, h) {
+    let nx = x, ny = y, nw = w, nh = h;
+    if (nw < 0) { nx = x + nw; nw = Math.abs(nw); }
+    if (nh < 0) { ny = y + nh; nh = Math.abs(nh); }
+    return { x: nx, y: ny, width: nw, height: nh };
+  }
+
+  // Draw all boxes, highlight selected
+  function drawAll() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.lineWidth = 2;
+    ctx.font = '14px Arial';
+    ctx.textBaseline = 'top';
+
+    boxes.forEach((b, i) => {
+      if (i === selectedBoxIndex) {
+        ctx.strokeStyle = 'yellow';
+        ctx.fillStyle = 'yellow';
+      } else {
+        ctx.strokeStyle = 'lime';
+        ctx.fillStyle = 'lime';
+      }
+      ctx.strokeRect(b.x, b.y, b.width, b.height);
+      ctx.fillText(b.label, b.x + 4, b.y + 2);
+    });
+
+    if (liveRect) {
+      ctx.fillStyle = 'rgba(255, 0, 0, 0.18)';
+      ctx.strokeStyle = 'rgba(255, 0, 0, 0.9)';
+      ctx.lineWidth = 2;
+      const r = normalizeBox(liveRect.x, liveRect.y, liveRect.width, liveRect.height);
+      ctx.fillRect(r.x, r.y, r.width, r.height);
+      ctx.strokeRect(r.x, r.y, r.width, r.height);
+    }
+  }
+
+  // Drawing mouse events (mousedown, mousemove, mouseup)
+  canvas.addEventListener('mousedown', (e) => {
+    drawing = true;
+    const pos = getMousePos(e);
+    startX = pos.x;
+    startY = pos.y;
+    liveRect = { x: startX, y: startY, width: 0, height: 0 };
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    if (!drawing) return;
+    const pos = getMousePos(e);
+    liveRect.width = pos.x - startX;
+    liveRect.height = pos.y - startY;
+    drawAll();
+  });
+
+  canvas.addEventListener('mouseup', (e) => {
+    if (!drawing) return;
+    drawing = false;
+    const pos = getMousePos(e);
+    let w = pos.x - startX;
+    let h = pos.y - startY;
+    const normalized = normalizeBox(startX, startY, w, h);
+
+    if (normalized.width < 6 || normalized.height < 6) {
+      liveRect = null;
+      drawAll();
+      log("Ignored tiny box.");
+      return;
+    }
+
+    const label = (labelInput.value || 'label').trim();
+    boxes.push({ x: normalized.x, y: normalized.y, width: normalized.width, height: normalized.height, label });
+    liveRect = null;
+    drawAll();
+    log(`Added box (${label}). Boxes total: ${boxes.length}`);
+  });
+
+  // Delete selected box
+  deleteBoxBtn.addEventListener('click', () => {
+    if (selectedBoxIndex === null) {
+      log("No box selected to delete.");
+      return;
+    }
+    boxes.splice(selectedBoxIndex, 1);
+    selectedBoxIndex = null;
+    drawAll();
+    log("Deleted selected box.");
+  });
+
+  // Clear all boxes
+  clearBtn.addEventListener('click', () => {
+    boxes = [];
+    selectedBoxIndex = null;
+    drawAll();
+    log("Cleared all boxes.");
+  });
+
+  // Navigate frames
+  prevBtn.addEventListener('click', () => gotoIndex(currentIndex - 1));
+  nextBtn.addEventListener('click', () => gotoIndex(currentIndex + 1));
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') gotoIndex(currentIndex + 1);
+    if (e.key === 'ArrowLeft') gotoIndex(currentIndex - 1);
+  });
+
+  // Load frame by index
+  async function gotoIndex(idx) {
+    if (idx < 0) idx = 0;
+    if (idx >= frames.length) idx = frames.length - 1;
+    currentIndex = idx;
+    frameSelect.selectedIndex = idx;
+    await loadFrame(frames[idx]);
+  }
+
+  // Load frame image + annotations
+  async function loadFrame(frameFile) {
+    if (!frameFile) return;
+    boxes = [];
+    selectedBoxIndex = null;
+    drawAll();
+    log(`Loading frame: ${frameFile}`);
+    frameImage.src = `/projects_data/{{ project_name }}/frames/${frameFile}`;
+
+    await new Promise((res) => {
+      frameImage.onload = () => {
+        setTimeout(() => {
+          resizeCanvasToImage();
+          drawAll();
+          res();
+        }, 20);
+      };
+      frameImage.onerror = () => {
+        log("Failed to load image.");
+        res();
+      };
+    });
+
+    await loadAnnotations(frameFile);
+  }
+
+  frameSelect.addEventListener('change', () => {
+    gotoIndex(frameSelect.selectedIndex);
+  });
+
+  // Label input live update for selected box
+  labelInput.addEventListener('input', () => {
+    if (selectedBoxIndex !== null) {
+      boxes[selectedBoxIndex].label = labelInput.value.trim();
+      drawAll();
+    }
+  });
+
+  // Save annotations to backend
+  saveBtn.addEventListener('click', async () => {
+    if (!boxes.length) {
+      log("No boxes to save.");
+      return;
+    }
+
+    const dispW = frameImage.clientWidth;
+    const dispH = frameImage.clientHeight;
+    const natW = frameImage.naturalWidth || dispW;
+    const natH = frameImage.naturalHeight || dispH;
+    const scaleX = natW / dispW;
+    const scaleY = natH / dispH;
+
+    const boxesToSend = boxes.map(b => ({
+      x: Math.round(b.x * scaleX),
+      y: Math.round(b.y * scaleY),
+      width: Math.round(b.width * scaleX),
+      height: Math.round(b.height * scaleY),
+      label: b.label
+    }));
+
+    const payload = {
+      frame: frames[currentIndex],
+      format: formatSelect.value,
+      boxes: boxesToSend
+    };
+
+    try {
+      const resp = await fetch(`/projects/{{ project_name }}/annotate/save`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await resp.json();
+      if (resp.ok) {
+        log(json.message || "Saved annotation.");
+      } else {
+        log("Error saving: " + (json.error || resp.statusText));
+      }
+    } catch (err) {
+      log("Network error saving annotation: " + err.message);
+    }
+  });
+
+  // Load saved annotations for a frame
+  async function loadAnnotations(frameFile) {
+    try {
+      const resp = await fetch(`/projects/{{ project_name }}/annotate/load/${encodeURIComponent(frameFile)}`);
+      if (!resp.ok) throw new Error(`Failed to load annotations (${resp.status})`);
+      const data = await resp.json();
+      if (data && Array.isArray(data.boxes)) {
+        const dispW = frameImage.clientWidth;
+        const dispH = frameImage.clientHeight;
+        const natW = frameImage.naturalWidth || dispW;
+        const natH = frameImage.naturalHeight || dispH;
+        const scaleX = dispW / natW;
+        const scaleY = dispH / natH;
+
+        boxes = data.boxes.map(b => ({
+          x: b.x * scaleX,
+          y: b.y * scaleY,
+          width: b.width * scaleX,
+          height: b.height * scaleY,
+          label: b.label || ''
+        }));
+        drawAll();
+        log(`Loaded ${boxes.length} saved boxes.`);
+      } else {
+        boxes = [];
+        drawAll();
+        log("No saved annotations found.");
+      }
+    } catch (err) {
+      log("Error loading annotations: " + err.message);
+      boxes = [];
+      drawAll();
+    }
+  }
+
+  // Mouse pos helper
+  function getMousePos(evt) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: evt.clientX - rect.left,
+      y: evt.clientY - rect.top
+    };
+  }
+
+  // Select box on canvas click (with padding)
+  canvas.addEventListener('click', (e) => {
+    const pos = getMousePos(e);
+    selectedBoxIndex = null;
+    const padding = 6;
+
+    for (let i = boxes.length - 1; i >= 0; i--) {
+      const b = boxes[i];
+      if (
+        pos.x >= b.x - padding &&
+        pos.x <= b.x + b.width + padding &&
+        pos.y >= b.y - padding &&
+        pos.y <= b.y + b.height + padding
+      ) {
+        selectedBoxIndex = i;
+        break;
+      }
+    }
+    if (selectedBoxIndex !== null) {
+      labelInput.value = boxes[selectedBoxIndex].label;
+      log(`Selected box ${selectedBoxIndex + 1} with label "${boxes[selectedBoxIndex].label}"`);
+    } else {
+      log("No box selected");
+    }
+    drawAll();
+  });
+
+  // Resize canvas on window resize
+  window.addEventListener('resize', () => {
+    if (frameImage.complete) {
+      resizeCanvasToImage();
+      drawAll();
+    }
+  });
+
+  // Auto Annotate - single frame
+  autoAnnotateBtn.addEventListener('click', async () => {
+    const modelType = autoModelSelect.value;
+    if (!modelType) {
+      return log("Select a model for auto annotation.");
+    }
+    log(`Auto annotating frame with model ${modelType}...`);
+    setControlsDisabled(true);
+
+    try {
+      const resp = await fetch(`/projects/{{ project_name }}/annotate/auto_annotate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ frame_file: frames[currentIndex], model_type: modelType })
+      });
+      const json = await resp.json();
+      if (resp.ok) {
+        boxes = (json.detections || []).map(b => ({
+          x: b.x, y: b.y, width: b.width, height: b.height, label: b.label
+        }));
+        drawAll();
+        log(`Auto annotation completed. Boxes added: ${boxes.length}`);
+      } else {
+        log("Error in auto annotation: " + (json.error || resp.statusText));
+      }
+    } catch (err) {
+      log("Network error during auto annotation: " + err.message);
+    } finally {
+      setControlsDisabled(false);
+    }
+  });
+
+  // Bulk Auto Annotate - all frames
+  bulkAnnotateBtn.addEventListener('click', async () => {
+    const modelType = autoModelSelect.value;
+    if (!modelType) {
+      return log("Select a model for bulk auto annotation.");
+    }
+    log(`Bulk auto annotating frames with model ${modelType}...`);
+    setControlsDisabled(true);
+    bulkModal.style.display = 'block';
+    bulkGrid.innerHTML = '';
+    try {
+      const resp = await fetch(`/projects/{{ project_name }}/annotate/bulk_auto_annotate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model_type: modelType, overwrite: true })
+      });
+      const json = await resp.json();
+      if (resp.ok && json.bulk_results) {
+        Object.entries(json.bulk_results).forEach(([frameFile, dets], i) => {
+          const gridItem = document.createElement('div');
+          gridItem.className = 'bulk-grid-item';
+          gridItem.style = 'position:relative; overflow:hidden; border-radius:8px; cursor:pointer;';
+          gridItem.dataset.index = i;
+          const img = document.createElement('img');
+          img.src = `/projects_data/{{ project_name }}/frames/${frameFile}`;
+          img.style = 'display:block; width:100%; border-radius:8px;';
+          const overlay = document.createElement('div');
+          overlay.style = 'position:absolute; top:0; left:0; right:0; bottom:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.5); color:#fff; font-size:0.9rem; border-radius:8px;';
+          overlay.innerHTML = dets ? `${dets.length} boxes` : 'No boxes';
+          gridItem.appendChild(img);
+          gridItem.appendChild(overlay);
+          bulkGrid.appendChild(gridItem);
+          gridItem.addEventListener('click', () => {
+            gotoIndex(i);
+            bulkModal.style.display = 'none';
+          });
+        });
+        log("Bulk auto annotation completed.");
+      } else {
+        log("Error in bulk auto annotation: " + (json.error || resp.statusText));
+      }
+    } catch (err) {
+      log("Error during bulk auto annotation: " + err.message);
+    } finally {
+      setControlsDisabled(false);
+    }
+  });
+
+  // Approve all in bulk modal
+  bulkApproveBtn.addEventListener('click', async () => {
+    log("Approving all annotated frames...");
+    setControlsDisabled(true);
+
+    try {
+      for (let i = 0; i < frames.length; i++) {
+        const frameFile = frames[i];
+        const boxesToSend = boxes.map(b => ({
+          x: Math.round(b.x),
+          y: Math.round(b.y),
+          width: Math.round(b.width),
+          height: Math.round(b.height),
+          label: b.label
+        }));
+
+        await fetch(`/projects/{{ project_name }}/annotate/save`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ frame: frameFile, boxes: boxesToSend })
+        });
+      }
+      log("All frames approved and saved.");
+    } catch (err) {
+      log("Error approving frames: " + err.message);
+    } finally {
+      setControlsDisabled(false);
+    }
+  });
+
+  // Close bulk modal
+  bulkCloseBtn.addEventListener('click', () => {
+    bulkModal.style.display = 'none';
+  });
+
+  // Mini training workflow in annotate page
+  async function miniTrainAndAutoLabel() {
+    // 1. Check manual labels count
+    log('Checking manual annotations...');
+    let manualCount = 0;
+    try {
+      const resp = await fetch(`/projects/{{ project_name }}/annotate/load/${encodeURIComponent(frames[0])}`);
+      if (resp.ok) {
+        for (let i = 0; i < frames.length; i++) {
+          const r = await fetch(`/projects/{{ project_name }}/annotate/load/${encodeURIComponent(frames[i])}`);
+          if (r.ok) {
+            const data = await r.json();
+            if (data.boxes && data.boxes.length > 0) manualCount++;
+          }
+        }
+      }
+    } catch (err) { log('Error checking manual annotations: ' + err.message); }
+    if (manualCount < 10) {
+      log('Please annotate at least 10 frames manually before training.');
+      return;
+    }
+    // 2. Start mini training
+    log('Starting mini training from manual labels...');
+    setControlsDisabled(true);
+    try {
+      const resp = await fetch(`/projects/{{ project_name }}/autolabel/train`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ epochs: 20 })
+      });
+      const json = await resp.json();
+      if (resp.ok) {
+        log('Training started. Waiting for completion...');
+        // Poll training status
+        let status = '';
+        while (true) {
+          const sresp = await fetch(`/projects/{{ project_name }}/train/status`);
+          const sjson = await sresp.json();
+          status = sjson.status;
+          log('Training status: ' + status);
+          if (status.includes('finished') || status.includes('saved')) break;
+          if (status.includes('failed')) { log('Training failed.'); break; }
+          await new Promise(res => setTimeout(res, 3000));
+        }
+        log('Training complete! Now auto-labelling remaining frames...');
+        // 3. Auto-label remaining frames
+        const presp = await fetch(`/projects/{{ project_name }}/autolabel/predict_and_save`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ force_overwrite: false })
+        });
+        const pjson = await presp.json();
+        if (presp.ok) {
+          log('Auto-labelling done. Saved: ' + pjson.saved_labels);
+          // Optionally reload current frame
+          await loadAnnotations(frames[currentIndex]);
+        } else {
+          log('Error auto-labelling: ' + (pjson.error || presp.statusText));
+        }
+      } else {
+        log('Error starting training: ' + (json.error || resp.statusText));
+      }
+    } catch (err) {
+      log('Error during mini training workflow: ' + err.message);
+    } finally {
+      setControlsDisabled(false);
+    }
+  }
+
+  // Guided auto-annotate for current frame
+  async function guidedAutoAnnotateFrame(iouThresh = 0.5) {
+    log('Guided auto-annotating frame...');
+    setControlsDisabled(true);
+    try {
+      const resp = await fetch(`/projects/{{ project_name }}/annotate/guided_auto_annotate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ frame_file: frames[currentIndex], iou_thresh: iouThresh })
+      });
+      const json = await resp.json();
+      if (resp.ok) {
+        boxes = (json.detections || []).map(b => ({ x: b.x, y: b.y, width: b.width, height: b.height, label: b.label }));
+        drawAll();
+        log(`Guided auto-annotation done. Boxes: ${boxes.length}`);
+      } else {
+        log('Error: ' + (json.error || resp.statusText));
+      }
+    } catch (err) {
+      log('Network error: ' + err.message);
+    } finally {
+      setControlsDisabled(false);
+    }
+  }
+
+  // Guided auto-annotate for all frames
+  async function guidedAutoAnnotateAll(iouThresh = 0.5) {
+    log('Guided auto-annotating all frames...');
+    setControlsDisabled(true);
+    for (let i = 0; i < frames.length; i++) {
+      try {
+        const resp = await fetch(`/projects/{{ project_name }}/annotate/guided_auto_annotate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ frame_file: frames[i], iou_thresh: iouThresh })
+        });
+        const json = await resp.json();
+        log(`Frame ${frames[i]}: ${json.detections ? json.detections.length : 0} boxes`);
+      } catch (err) {
+        log(`Frame ${frames[i]}: error - ${err.message}`);
+      }
+    }
+    log('Guided auto-annotation for all frames complete.');
+    setControlsDisabled(false);
+    await loadAnnotations(frames[currentIndex]);
+  }
+
+  // Add buttons to UI
+  const guidedBtn = document.createElement('button');
+  guidedBtn.className = 'btn btn-outline-primary';
+  guidedBtn.textContent = 'Guided Auto-Annotate Frame';
+  guidedBtn.style.marginLeft = '12px';
+  guidedBtn.onclick = () => guidedAutoAnnotateFrame();
+  document.querySelector('.d-flex.align-items-center.gap-3.mb-3.flex-wrap').appendChild(guidedBtn);
+
+  const guidedAllBtn = document.createElement('button');
+  guidedAllBtn.className = 'btn btn-outline-warning';
+  guidedAllBtn.textContent = 'Guided Auto-Annotate All Frames';
+  guidedAllBtn.style.marginLeft = '12px';
+  guidedAllBtn.onclick = () => guidedAutoAnnotateAll();
+  document.querySelector('.d-flex.align-items-center.gap-3.mb-3.flex-wrap').appendChild(guidedAllBtn);
+
+  // Initialize UI
+  populateSelector();
+  populateAutoModelSelect();
+  gotoIndex(0);
+})();
+</script>
+
+{% endblock %}

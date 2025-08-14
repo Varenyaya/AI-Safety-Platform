@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+
+{% block content %}
+<div class="d-flex">
+  <!-- Sidebar -->
+  <div class="flex-shrink-0 p-3" style="width: 220px; height: 60vh; color: #cdd6f4; background-color: #00172D; border-radius: 15px;">
+    <h4 class="mb-4">Project: {{ project_name }}</h4>
+    <ul class="nav nav-pills flex-column">
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}" class="nav-link text-light">Dashboard</a>
+      </li>
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}/upload" class="nav-link text-light">📤 Upload</a>
+      </li>
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}/annotate" class="nav-link text-light">🖌️ Annotate</a>
+      </li>
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}/train" class="nav-link active text-light" aria-current="page">🚀 Train</a>
+      </li>
+    </ul>
+  </div>
+
+  <!-- Main Content -->
+  <div class="p-4 flex-grow-1" style="position: relative; max-width: 700px;">
+    <h2>Train YOLOv8n Model</h2>
+    <p>Project: <strong>{{ project_name }}</strong></p>
+
+
+    <div class="mb-3">
+      <label for="epochs-input" class="form-label">Epochs:</label>
+      <input type="number" id="epochs-input" class="form-control" value="20" min="1" max="1000" style="width:120px; display:inline-block;">
+    </div>
+    <button id="train-btn" class="btn btn-primary btn-lg mb-3">🚀 Start Training</button>
+
+    <div id="training-log" style="background: #111827; color: #d1d5db; padding: 15px; height: 300px; overflow-y: auto; border-radius: 8px; font-family: monospace; white-space: pre-wrap;">
+      Training logs will appear here...
+    </div>
+  </div>
+</div>
+
+<script>
+  const trainBtn = document.getElementById('train-btn');
+  const logDiv = document.getElementById('training-log');
+
+  // Add immediate polling after training starts for more responsive UI
+  trainBtn.addEventListener('click', async () => {
+    trainBtn.disabled = true;
+    logDiv.textContent = 'Starting training...\n';
+    try {
+      const epochs = document.getElementById('epochs-input').value;
+      const resp = await fetch(`/projects/{{ project_name }}/train/start?epochs=${epochs}`, {
+        method: 'POST'
+      });
+      if (!resp.ok) {
+        logDiv.textContent += 'Failed to start training: ' + resp.statusText + '\n';
+        trainBtn.disabled = false;
+        return;
+      }
+      // Start polling immediately
+      const pollLogs = async () => {
+        try {
+          const logResp = await fetch('/projects/{{ project_name }}/train/logs');
+          if (logResp.ok) {
+            const json = await logResp.json();
+            logDiv.textContent = json.logs.join('\n');
+            logDiv.scrollTop = logDiv.scrollHeight;
+            if (!json.logs.some(line => line.includes('Training complete') || line.includes('Training failed'))) {
+              setTimeout(pollLogs, 2000);
+            } else {
+              trainBtn.disabled = false;
+            }
+          } else {
+            logDiv.textContent += 'Error fetching logs\n';
+            trainBtn.disabled = false;
+          }
+        } catch (e) {
+          logDiv.textContent += 'Network error while fetching logs\n';
+          trainBtn.disabled = false;
+        }
+      };
+      pollLogs(); // <-- Start polling immediately after training starts
+    } catch (err) {
+      logDiv.textContent += 'Network error: ' + err.message + '\n';
+      trainBtn.disabled = false;
+    }
+  });
+
+</script>
+{% endblock %}

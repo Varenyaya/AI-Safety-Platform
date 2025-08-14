@@ -1,0 +1,4 @@
+train: C:\Users\Lenovo\Desktop\Adnoc internship\Final Project\backend\projects_data\Test yayy\yolo_dataset\images\train
+val: C:\Users\Lenovo\Desktop\Adnoc internship\Final Project\backend\projects_data\Test yayy\yolo_dataset\images\val
+nc: 1
+names: ['Sensor']

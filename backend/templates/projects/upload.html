@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex">
+  <!-- Sidebar -->
+  <div class="flex-shrink-0 p-3" style="width: 220px; height: 60vh; color: #cdd6f4; background-color: #00172D; border-radius: 15px">
+    <h4 class="mb-4">Project: {{ project_name }}</h4>
+    <ul class="nav nav-pills flex-column">
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}" class="nav-link text-light">Dashboard</a>
+      </li>
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}/upload" class="nav-link active text-light" aria-current="page">📤 Upload</a>
+      </li>
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}/annotate" class="nav-link text-light">🖌️ Annotate</a>
+      </li>
+      <li class="nav-item mb-2">
+        <a href="/projects/{{ project_name }}/train" class="nav-link text-light">🚀 Train</a>
+      </li>
+    </ul>
+  </div>
+
+  <div class="p-4 flex-grow-1">
+    <h2>Upload Files</h2>
+
+    <form method="post" enctype="multipart/form-data">
+      <div class="mb-3">
+        <label for="file" class="form-label">Select file to upload</label>
+        <input class="form-control" type="file" id="file" name="file" required>
+      </div>
+
+      <div class="mb-3">
+        <label for="fps" class="form-label">Extract frames at FPS (0 = every frame)</label>
+        <input class="form-control" type="number" id="fps" name="fps" min="0" value="1" required>
+      </div>
+
+      <button type="submit" class="btn btn-success">Upload & Extract</button>
+    </form>
+
+    {% if uploaded_files %}
+      <hr />
+      <h4>Uploaded Files:</h4>
+      <ul>
+        {% for f in uploaded_files %}
+          <li>{{ f }}</li>
+        {% endfor %}
+      </ul>
+
+      {% set video_extensions = ['.mp4', '.avi', '.mov', '.mkv'] %}
+      {% set video_files = [] %}
+      {% for f in uploaded_files %}
+        {% for ext in video_extensions %}
+          {% if f.lower().endswith(ext) %}
+            {% set _ = video_files.append(f) %}
+          {% endif %}
+        {% endfor %}
+      {% endfor %}
+      {% set video_file = video_files[0] if video_files else None %}
+
+      {% if video_file %}
+        <h4>Video Preview:</h4>
+        <video width="640" height="360" controls style="border: 1px solid #ccc; border-radius: 6px;">
+          <source src="/projects_data/{{ project_name }}/uploads/{{ video_file }}" type="video/{{ video_file.split('.')[-1] }}">
+          Your browser does not support the video tag.
+        </video>
+      {% endif %}
+
+      <h4 class="mt-4">Extracted Frames:</h4>
+      <div style="max-height: 400px; overflow-y: auto; border: 1px solid #ccc; padding: 10px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 10px;">
+        {% if frame_files %}
+          {% for frame_file in frame_files %}
+            <img src="/projects_data/{{ project_name }}/frames/{{ frame_file }}" alt="{{ frame_file }}" style="width: 120px; height: auto; border: 1px solid #ccc; border-radius: 4px;">
+          {% endfor %}
+        {% else %}
+          <p>No frames extracted yet.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

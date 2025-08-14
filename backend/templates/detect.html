@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container py-4" style="max-width: 1100px;">
+  <h2>Real-Time Gas Monitor Detection</h2>
+  <div class="row">
+    <div class="col-auto" style="min-width:220px;">
+      <div class="p-3" style="background:#00172D; border-radius:15px; color:#cdd6f4;">
+        <h5 class="mb-3">Active Models</h5>
+        <div id="model-toggles" class="d-flex flex-column gap-2"></div>
+        <hr>
+        <label for="priority-select" class="form-label">Priority Model:</label>
+        <select id="priority-select" class="form-select"></select>
+      </div>
+    </div>
+    <div class="col">
+      <div class="mb-3">
+        <button id="start-btn" class="btn btn-success">Start Detection</button>
+        <button id="stop-btn" class="btn btn-danger" disabled>Stop Detection</button>
+      </div>
+      <div style="position:relative;">
+        <video id="video" width="640" height="480" autoplay muted style="border-radius: 12px; border: 2px solid #00172D; display:none;"></video>
+        <canvas id="overlay" width="640" height="480" style="position:absolute; top:0; left:0; pointer-events:none;"></canvas>
+      </div>
+      <div id="status" class="mt-3 text-info"></div>
+    </div>
+  </div>
+</div>
+
+<style>
+.toggle-btn {
+  display: flex;
+  align-items: center;
+  background: #003366;
+  color: #fff;
+  border: none;
+  border-radius: 20px;
+  padding: 8px 18px;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.toggle-btn.active {
+  background: #00b894;
+  color: #fff;
+}
+.toggle-btn:not(.active):hover {
+  background: #0055a5;
+}
+</style>
+
+<script>
+// --- Real-time YOLO detection via WebSocket ---
+let ws;
+let video = document.getElementById('video');
+let overlay = document.getElementById('overlay');
+let ctx = overlay.getContext('2d');
+let startBtn = document.getElementById('start-btn');
+let stopBtn = document.getElementById('stop-btn');
+let statusDiv = document.getElementById('status');
+let modelToggles = document.getElementById('model-toggles');
+let prioritySelect = document.getElementById('priority-select');
+let streaming = false;
+let intervalId = null;
+let models = [];
+
+function drawDetections(detections) {
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  const scaleX = overlay.width / 224;
+  const scaleY = overlay.height / 224;
+  detections.forEach(det => {
+    ctx.strokeStyle = 'lime';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(det.x * scaleX, det.y * scaleY, det.width * scaleX, det.height * scaleY);
+    ctx.font = '16px Arial';
+    ctx.fillStyle = 'yellow';
+    ctx.fillText(det.label + ' (' + Math.round(det.confidence * 100) + '%)', det.x * scaleX + 4, det.y * scaleY + 18);
+  });
+}
+
+async function fetchProjects() {
+  const resp = await fetch('/api/projects');
+  const json = await resp.json();
+  models = [{name: 'YOLOv8 Pretrained', id: 'pretrained'}];
+  if (json.projects) {
+    json.projects.forEach(name => {
+      models.push({name, id: name});
+    });
+  }
+  renderModelToggles();
+  renderPrioritySelect();
+}
+
+function renderModelToggles() {
+  modelToggles.innerHTML = '';
+  models.forEach(model => {
+    const btn = document.createElement('button');
+    btn.className = 'toggle-btn active';
+    btn.textContent = model.name;
+    btn.dataset.modelId = model.id;
+    btn.onclick = () => {
+      btn.classList.toggle('active');
+      renderPrioritySelect();
+    };
+    modelToggles.appendChild(btn);
+  });
+}
+
+function getActiveModels() {
+  return Array.from(modelToggles.querySelectorAll('.toggle-btn.active')).map(btn => btn.dataset.modelId);
+}
+
+function renderPrioritySelect() {
+  const activeModels = getActiveModels();
+  prioritySelect.innerHTML = '';
+  activeModels.forEach(id => {
+    const model = models.find(m => m.id === id);
+    if (model) {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = model.name;
+      prioritySelect.appendChild(opt);
+    }
+  });
+}
+
+function startWebSocket() {
+  ws = new WebSocket("ws://" + window.location.hostname + ":8000/ws/detect");
+  ws.onopen = () => {
+    console.log("WebSocket connected");
+    statusDiv.textContent = 'Detecting...';
+  };
+  ws.onmessage = (event) => {
+    const result = JSON.parse(event.data);
+    drawDetections(result.detections);
+    statusDiv.textContent = `Detections: ${result.detections.length}`;
+  };
+  ws.onerror = (err) => {
+    console.error("WebSocket error:", err);
+    statusDiv.textContent = 'WebSocket error.';
+  };
+}
+
+
+
+function sendFrame() {
+  if (!streaming || !video || !ws || ws.readyState !== 1) return;
+  // Resize frame to 224x224 for backend
+  const tempCanvas = document.createElement('canvas');
+  tempCanvas.width = 224;
+  tempCanvas.height = 224;
+  const tempCtx = tempCanvas.getContext('2d');
+  tempCtx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+  const dataURL = tempCanvas.toDataURL('image/jpeg');
+  const byteString = atob(dataURL.split(',')[1]);
+  const byteArray = new Uint8Array(byteString.length);
+  for (let i = 0; i < byteString.length; i++) {
+    byteArray[i] = byteString.charCodeAt(i);
+  }
+  // Send as JSON: {image: bytes, model: selected}
+  const priorityModel = prioritySelect.value || 'pretrained';
+  const msg = {
+    image: Array.from(byteArray),
+    model: priorityModel
+  };
+  ws.send(JSON.stringify(msg));
+}
+
+startBtn.onclick = async () => {
+  if (streaming) return;
+  streaming = true;
+  stopBtn.disabled = false;
+  startBtn.disabled = true;
+  statusDiv.textContent = 'Starting camera...';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    video.srcObject = stream;
+    video.style.display = 'block';
+    video.onloadedmetadata = () => {
+      video.play();
+      startWebSocket();
+  intervalId = setInterval(sendFrame, 400); // Send frame every 400ms for less lag
+    };
+  } catch (err) {
+    statusDiv.textContent = 'Camera access denied.';
+    streaming = false;
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+  }
+};
+
+stopBtn.onclick = () => {
+  streaming = false;
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  statusDiv.textContent = 'Detection stopped.';
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  if (intervalId) clearInterval(intervalId);
+  if (video.srcObject) {
+    video.srcObject.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
+    video.style.display = 'none';
+  }
+  if (ws) ws.close();
+};
+
+fetchProjects();
+</script>
+{% endblock %}
