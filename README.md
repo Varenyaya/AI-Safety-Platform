@@ -122,39 +122,38 @@ Final Project/
 
 ## Real-time Safety Detection
 
-Use the script `realtime_detection.py` to detect persons and gas monitors, color-code safety, optionally play an alarm, classify environment, and send a short notice to Ollama.
+Use the backend `backend/main.py` endpoints for detection, WebSocket streaming, and MJPEG streaming. Configure with env vars or query params.
 
-Install runtime dependencies (GPU optional):
+Run backend:
 ```bash
-pip install -r requirements.txt
+uvicorn backend.main:app --host 0.0.0.0 --port 8000
 ```
 
-Run with a webcam (index 0), show window, enable alarm and Ollama:
+Environment variables (optional):
+- `GAS_MODEL`: absolute path to your trained YOLOv8 gas monitor `.pt` (required)
+- `PERSON_MODEL`: path to YOLOv8 person model (default `yolov8n.pt`)
+- `DEVICE`: `cpu` or `cuda:0`
+- `CONF_PERSON` / `CONF_GAS`: detection thresholds (defaults 0.5 / 0.35)
+- `ENABLE_ENV`: `1` to classify environment via Places365 (default 1)
+- `ALARM`: `1` to enable audible alarm, `ALARM_COOLDOWN` seconds (default 5)
+- `OLLAMA`: `1` to enable Ollama notices, `OLLAMA_MODEL` (default `llama3.1`), `NOTICE_COOLDOWN` (default 20)
+- `MQTT_BROKER`, `MQTT_PORT` (1883), `MQTT_TOPIC` (safety/alerts)
+
+HTTP detect on a single frame (returns JSON or JPEG if annotate=true):
 ```bash
-python3 realtime_detection.py \
-  --gas-model /path/to/best.pt \
-  --person-model yolov8n.pt \
-  --source 0 \
-  --show \
-  --alarm --alarm-cooldown 5 \
-  --env \
-  --ollama --ollama-model llama3.1
+curl -X POST "http://localhost:8000/api/detect/frame?annotate=true" \
+  -F "file=@/absolute/path/to/frame.jpg"
 ```
 
-Run on a video file without UI:
+WebSocket detection (send binary JPEG/PNG frames, receive JSON):
+- URL: `ws://localhost:8000/ws/detect?annotate=true&person_conf=0.5&gas_conf=0.35`
+- Client sends raw image bytes per message; server responds with JSON per frame.
+
+MJPEG streaming from a video source:
 ```bash
-python3 realtime_detection.py \
-  --gas-model /path/to/best.pt \
-  --person-model yolov8n.pt \
-  --source /path/to/video.mp4
+curl -v "http://localhost:8000/api/stream?source=0&person_conf=0.5&gas_conf=0.35" --output stream.mjpeg
 ```
 
-Flags:
-- `--gas-model`: path to your trained YOLOv8 gas monitor model.
-- `--person-model`: YOLOv8 model for person detection (default `yolov8n.pt`).
-- `--conf-person`, `--conf-gas`: confidence thresholds.
-- `--device`: `cpu` or `cuda:0`.
-- `--show`: display annotated frames with green/red bounding boxes.
-- `--alarm`: play an audible tone when any person is unsafe (cooldown controlled by `--alarm-cooldown`).
-- `--env`: enable environment classification; overlay shows `env: industrial|indoor|outdoor|unknown`.
-- `--ollama`: send a short supervisor notice to local Ollama on unsafe events (cooldown via `--notice-cooldown`). Ensure Ollama is running at `http://localhost:11434`.
+Notes:
+- When unsafe persons are detected: green/red boxes overlay, optional alarm, optional MQTT publish, and optional Ollama notice with cooldown.
+- For MJPEG, the overlay image is included in the stream with annotated boxes and `env:` label.
