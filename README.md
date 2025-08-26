@@ -120,4 +120,41 @@ Final Project/
 
 ---
 
-Let me know if you want to add screenshots, usage examples, or more details!
+## Real-time Safety Detection
+
+Use the script `realtime_detection.py` to detect persons and gas monitors, color-code safety, optionally play an alarm, classify environment, and send a short notice to Ollama.
+
+Install runtime dependencies (GPU optional):
+```bash
+pip install -r requirements.txt
+```
+
+Run with a webcam (index 0), show window, enable alarm and Ollama:
+```bash
+python3 realtime_detection.py \
+  --gas-model /path/to/best.pt \
+  --person-model yolov8n.pt \
+  --source 0 \
+  --show \
+  --alarm --alarm-cooldown 5 \
+  --env \
+  --ollama --ollama-model llama3.1
+```
+
+Run on a video file without UI:
+```bash
+python3 realtime_detection.py \
+  --gas-model /path/to/best.pt \
+  --person-model yolov8n.pt \
+  --source /path/to/video.mp4
+```
+
+Flags:
+- `--gas-model`: path to your trained YOLOv8 gas monitor model.
+- `--person-model`: YOLOv8 model for person detection (default `yolov8n.pt`).
+- `--conf-person`, `--conf-gas`: confidence thresholds.
+- `--device`: `cpu` or `cuda:0`.
+- `--show`: display annotated frames with green/red bounding boxes.
+- `--alarm`: play an audible tone when any person is unsafe (cooldown controlled by `--alarm-cooldown`).
+- `--env`: enable environment classification; overlay shows `env: industrial|indoor|outdoor|unknown`.
+- `--ollama`: send a short supervisor notice to local Ollama on unsafe events (cooldown via `--notice-cooldown`). Ensure Ollama is running at `http://localhost:11434`.

@@ -1,0 +1,10 @@
+ultralytics>=8.2.0
+opencv-python>=4.8.0
+numpy>=1.24.0
+requests>=2.31.0
+simpleaudio>=1.0.4
+Pillow>=10.0.0
+# The following are common, but you may already have them installed
+# You can comment them out if you manage PyTorch separately
+torch>=2.1.0
+torchvision>=0.16.0
