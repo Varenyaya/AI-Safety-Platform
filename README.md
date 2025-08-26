@@ -120,4 +120,40 @@ Final Project/
 
 ---
 
-Let me know if you want to add screenshots, usage examples, or more details!
+## Real-time Safety Detection
+
+Use the backend `backend/main.py` endpoints for detection, WebSocket streaming, and MJPEG streaming. Configure with env vars or query params.
+
+Run backend:
+```bash
+uvicorn backend.main:app --host 0.0.0.0 --port 8000
+```
+
+Environment variables (optional):
+- `GAS_MODEL`: absolute path to your trained YOLOv8 gas monitor `.pt` (required)
+- `PERSON_MODEL`: path to YOLOv8 person model (default `yolov8n.pt`)
+- `DEVICE`: `cpu` or `cuda:0`
+- `CONF_PERSON` / `CONF_GAS`: detection thresholds (defaults 0.5 / 0.35)
+- `ENABLE_ENV`: `1` to classify environment via Places365 (default 1)
+- `ALARM`: `1` to enable audible alarm, `ALARM_COOLDOWN` seconds (default 5)
+- `OLLAMA`: `1` to enable Ollama notices, `OLLAMA_MODEL` (default `llama3.1`), `NOTICE_COOLDOWN` (default 20)
+- `MQTT_BROKER`, `MQTT_PORT` (1883), `MQTT_TOPIC` (safety/alerts)
+
+HTTP detect on a single frame (returns JSON or JPEG if annotate=true):
+```bash
+curl -X POST "http://localhost:8000/api/detect/frame?annotate=true" \
+  -F "file=@/absolute/path/to/frame.jpg"
+```
+
+WebSocket detection (send binary JPEG/PNG frames, receive JSON):
+- URL: `ws://localhost:8000/ws/detect?annotate=true&person_conf=0.5&gas_conf=0.35`
+- Client sends raw image bytes per message; server responds with JSON per frame.
+
+MJPEG streaming from a video source:
+```bash
+curl -v "http://localhost:8000/api/stream?source=0&person_conf=0.5&gas_conf=0.35" --output stream.mjpeg
+```
+
+Notes:
+- When unsafe persons are detected: green/red boxes overlay, optional alarm, optional MQTT publish, and optional Ollama notice with cooldown.
+- For MJPEG, the overlay image is included in the stream with annotated boxes and `env:` label.
